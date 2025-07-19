@@ -1,27 +1,22 @@
-// BullMQ worker logic
 const { Worker } = require('bullmq');
 const Redis = require('ioredis');
-const redis = new Redis();
-const { interpolate } = require('../services/priceService');
+const priceQueue = require('./priceQueue'); // Optional: import if needed
 
-// Define worker for processing scheduled jobs
-const worker = new Worker('price-history-queue', async job => {
-  const { token, network, timestamps } = job.data;
-
-  for (let ts of timestamps) {
-    const price = await interpolate(token, network, ts);
-    const key = `${network}:${token}:${ts}`;
-    await redis.set(key, price, 'EX', 60 * 60 * 24); // 1-day TTL
-  }
-
-}, {
-  connection: redis
+const connection = new Redis({
+  host: '127.0.0.1',
+  port: 6379,
+  maxRetriesPerRequest: null,
 });
 
-worker.on('completed', job => {
-  console.log(`✅ Job ${job.id} completed`);
+const priceWorker = new Worker('priceQueue', async job => {
+  console.log('Processing job:', job.id, job.data);
+  // Your processing logic here, e.g. fetching data from Alchemy and saving to Redis
+}, { connection });
+
+process.on('SIGINT', async () => {
+  await priceWorker.close();
+  await connection.quit();
+  process.exit(0);
 });
 
-worker.on('failed', (job, err) => {
-  console.error(`❌ Job ${job.id} failed:`, err);
-});
+console.log('History worker started');
